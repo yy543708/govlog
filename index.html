@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GOVLOG — 이재명 정부 헌정질서 논란 연혁</title>
+  <meta name="description" content="이재명 정부와 여당이 관련된 사법권 독립·선거·언론 자유 등 헌정질서 논란을 날짜순으로 정리한 연혁">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 왼쪽 연혁 (모바일에서는 위쪽 가로 바) -->
+  <aside class="rail" id="rail" aria-label="날짜 연혁">
+    <header class="rail-head">
+      <a class="brand" href="#" id="brand">GOVLOG</a>
+      <span class="brand-updated" id="updated"></span>
+    </header>
+
+    <!-- 모바일 전용: 현재 날짜 -->
+    <div class="rail-date-mobile" aria-hidden="true"><span data-date="full"></span></div>
+
+    <div class="rail-track" id="track">
+      <div class="track-line"></div>
+      <div class="track-fill"></div>
+      <ol class="track-ticks" id="ticks"></ol>
+      <div class="track-marker" id="marker" aria-live="polite">
+        <span class="marker-dot"></span>
+        <div class="marker-date" id="markerDate">
+          <span class="md-year" data-date="year"></span>
+          <span class="md-day" data-date="day"></span>
+          <span class="md-week" data-date="week"></span>
+        </div>
+      </div>
+    </div>
+
+    <footer class="rail-foot">
+      <span class="counter" data-counter>00 / 00</span>
+    </footer>
+  </aside>
+
+  <!-- 지지율 균열 그래프: PC는 연혁과 카드 사이, 모바일은 연혁 아래 -->
+  <div class="crack" id="crack" aria-hidden="true">
+    <svg class="crack-axis" id="crackAxis"></svg>
+    <svg class="crack-lines" id="crackLines"></svg>
+    <div class="crack-tag" id="crackTag"><b></b><small></small></div>
+  </div>
+
+  <!-- 사건 카드 -->
+  <main class="deck" id="deck" tabindex="-1"></main>
+
+  <!-- 세게 스크롤할 때 나타나는 안내 -->
+  <div class="pull-hint" id="pullHint" aria-hidden="true">
+    <span class="pull-label"></span>
+    <span class="pull-bar"><i></i></span>
+  </div>
+
+  <nav class="pager" aria-label="카드 이동">
+    <button type="button" id="prevBtn" aria-label="이전 사건">↑</button>
+    <button type="button" id="nextBtn" aria-label="다음 사건">↓</button>
+  </nav>
+
+  <noscript><p class="noscript">이 페이지는 JavaScript가 필요합니다.</p></noscript>
+
+  <script src="data/events.js"></script>
+  <script src="data/approval.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

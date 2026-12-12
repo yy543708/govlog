@@ -1,0 +1,609 @@
+:root {
+  --rail-w: 280px;
+  --line-x: 68px;          /* 왼쪽 바에서 세로선의 x 위치 */
+  --m-rail-h: 90px;        /* 모바일: 위쪽 가로 연혁 높이 */
+  --m-crack-h: 70px;       /* 모바일: 그 아래 가로 지지율 균열 높이 */
+  --m-top: calc(var(--m-rail-h) + var(--m-crack-h));
+  --crack-w: 150px;        /* 연혁과 카드 사이 균열 그래프 폭 */
+
+  --paper: #f3f0e8;
+  --card: #fffdf8;
+  --ink: #17171a;
+  --ink-2: #3a3935;
+  --muted: #7a776f;
+  --line: #ddd7c9;
+  --chip-bg: #efe9dc;
+
+  --rail-bg: #131315;
+  --rail-ink: #f2efe8;
+  --rail-muted: #85827b;
+  --rail-line: #2e2e33;
+  --tick: #4b4b52;
+
+  --accent: #e0622a;
+  --accent-soft: rgba(224, 98, 42, 0.25);
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: var(--font);
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; }
+[hidden] { display: none !important; }
+
+/* ───────────── 왼쪽 연혁 바 ───────────── */
+.rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--rail-w);
+  background: var(--rail-bg);
+  color: var(--rail-ink);
+  display: flex;
+  flex-direction: column;
+  padding: 28px 0 24px;
+  z-index: 10;
+}
+.rail-head { position: relative; padding: 0 28px; display: flex; align-items: baseline; gap: 10px; }
+.brand-updated { font-size: 11px; font-weight: 500; color: var(--rail-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.brand {
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  color: var(--rail-ink);
+  text-decoration: none;
+}
+.rail-date-mobile { display: none; }
+
+.rail-track {
+  position: relative;
+  touch-action: none; /* 막대를 끌어 사건 이동 */
+  cursor: grab;
+  user-select: none;
+  flex: 1;
+  margin: 56px 0 48px;
+}
+.track-line,
+.track-fill {
+  position: absolute;
+  left: var(--line-x);
+  top: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+}
+.track-line { bottom: 0; background: var(--rail-line); }
+.track-fill {
+  height: calc(var(--pos, 0) * 100%);
+  background: var(--accent);
+  transition: height 0.55s var(--ease);
+}
+
+/* 사건 점: 순서대로 같은 간격 */
+.track-ticks { list-style: none; position: absolute; inset: 0; }
+.tick {
+  position: absolute;
+  left: var(--line-x);
+  top: calc(var(--pos) * 100%);
+  transform: translate(-50%, -50%);
+  line-height: 0;
+}
+.tick button {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  padding: 0;
+  border: 2px solid var(--tick);
+  background: var(--rail-bg);
+  cursor: pointer;
+  transition: transform 0.2s, background 0.3s, border-color 0.3s;
+}
+.tick button::after { content: ""; position: absolute; inset: -6px -14px; } /* 누르기 쉬운 영역 */
+.rail-track.is-dragging { cursor: grabbing; }
+.rail-track.is-dragging .track-fill,
+.rail-track.is-dragging .track-marker { transition: none; }
+.rail-track.is-dragging .tick button { cursor: grabbing; }
+.tick button:hover,
+.tick button:focus-visible { transform: scale(1.5); outline: none; border-color: var(--rail-ink); }
+.tick.passed button { background: var(--accent); border-color: var(--accent); }
+.tick-year {
+  position: absolute;
+  right: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--rail-muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.track-marker {
+  position: absolute;
+  left: var(--line-x);
+  top: calc(var(--pos, 0) * 100%);
+  display: flex;
+  align-items: center;
+  transform: translateY(-50%);
+  transition: top 0.55s var(--ease);
+  pointer-events: none;
+}
+
+/* 현재 날짜 점: 물방울이 떨어진 듯 고리가 주기적으로 퍼짐 */
+.marker-dot {
+  --ripple: 18px;          /* 고리가 점 바깥으로 퍼지는 거리 */
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.marker-dot::before,
+.marker-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: ripple 2.6s cubic-bezier(0.15, 0.55, 0.35, 1) infinite;
+}
+.marker-dot::after { animation-delay: 0.45s; }
+/* 카드가 바뀌면 고리를 처음부터 다시 퍼뜨림 (이름만 다른 같은 애니메이션) */
+.marker-dot.ping::before,
+.marker-dot.ping::after { animation-name: ripple-b; }
+@keyframes ripple {
+  0%        { inset: 0; opacity: 0.9; border-width: 2px; }
+  65%, 100% { inset: calc(var(--ripple) * -1); opacity: 0; border-width: 1px; }
+}
+@keyframes ripple-b {
+  0%        { inset: 0; opacity: 0.9; border-width: 2px; }
+  65%, 100% { inset: calc(var(--ripple) * -1); opacity: 0; border-width: 1px; }
+}
+
+.marker-date {
+  display: flex;
+  flex-direction: column;
+  margin-left: 24px;
+  padding: 6px 10px 6px 0;
+  background: var(--rail-bg);
+  line-height: 1;
+}
+.md-year { font-size: 13px; letter-spacing: 0.1em; color: var(--rail-muted); font-variant-numeric: tabular-nums; }
+.md-day {
+  margin: 8px 0 7px;
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.md-week { font-size: 12px; color: var(--rail-muted); }
+.flip { animation: flip 0.45s var(--ease); }
+@keyframes flip {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.rail.is-empty .track-marker,
+.rail.is-empty .track-fill { display: none; }
+
+.rail-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 28px;
+  font-size: 12px;
+  color: var(--rail-muted);
+}
+.counter { color: var(--rail-ink); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.05em; }
+
+/* ───────────── 카드 영역 ───────────── */
+.deck {
+  position: fixed;
+  inset: 0 0 0 calc(var(--rail-w) + var(--crack-w));
+  overflow: hidden;            /* 이동은 스크립트가 맡음 (세게 스크롤해야 넘어감) */
+  outline: none;
+}
+.slide {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 40px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1120px;
+  height: 100%;
+  max-height: 100%;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 30px 60px -40px rgba(50, 35, 10, 0.35);
+  opacity: 0.3;
+  transform: translateY(28px) scale(0.98);
+  transition: opacity 0.5s ease, transform 0.6s var(--ease);
+}
+.slide.is-active .card { opacity: 1; transform: none; }
+
+.card-head { flex: none; padding: 44px 64px 22px; }
+.card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 64px 48px;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.card-body.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+          mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+}
+.card-body.fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
+          mask-image: linear-gradient(to bottom, transparent, #000 28px);
+}
+.card-body.fade-top.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 56px), transparent);
+          mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 56px), transparent);
+}
+
+.card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.card-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+.chip-status { border-color: var(--ink-2); color: var(--ink-2); }
+.chip-sample { border-style: dashed; border-color: var(--muted); color: var(--muted); font-weight: 500; }
+.card-idx { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.08em; white-space: nowrap; }
+
+.card-date {
+  display: block;
+  margin-top: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.card-title {
+  margin-top: 10px;
+  font-size: clamp(26px, 2.4vw, 38px);
+  font-weight: 800;
+  line-height: 1.32;
+  letter-spacing: -0.025em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.card-summary {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.8;
+  color: var(--ink);
+  word-break: keep-all;
+  white-space: pre-line;
+}
+.card-section { margin-top: 28px; }
+.card-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.card-section h3::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.card-section p {
+  font-size: 17px;
+  line-height: 1.85;
+  color: var(--ink-2);
+  word-break: keep-all;
+  white-space: pre-line;
+}
+.card-points { list-style: none; display: grid; gap: 6px; }
+.card-points li {
+  position: relative;
+  padding-left: 20px;
+  font-size: 16.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.card-points li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.82em;
+  width: 9px;
+  height: 2px;
+  background: var(--accent);
+}
+.card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 28px; }
+.tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--chip-bg);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.card-sources {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--line);
+}
+.card-sources h3 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.card-sources ol { padding-left: 1.4em; display: grid; gap: 4px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+.card-sources a { color: var(--ink); text-underline-offset: 3px; text-decoration-color: var(--line); word-break: keep-all; }
+.card-sources a:hover { text-decoration-color: var(--accent); }
+
+.slide.empty .card { opacity: 1; transform: none; text-align: center; padding: 48px; }
+.slide.empty .card-title { font-size: 26px; margin-bottom: 16px; }
+.slide.empty code { background: var(--chip-bg); padding: 2px 6px; border-radius: 4px; font-size: 0.95em; }
+
+/* ───────────── 이동 버튼 ───────────── */
+.pager {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 5;
+}
+.pager button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 17px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
+}
+.pager button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pager button:disabled { opacity: 0.3; cursor: default; }
+
+.noscript { position: fixed; inset: 0 0 0 var(--rail-w); display: grid; place-items: center; }
+
+/* ───────────── 세게 스크롤 안내 ───────────── */
+.pull-hint {
+  position: fixed;
+  left: calc(var(--rail-w) + var(--crack-w));
+  right: 0;
+  bottom: 22px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+.pull-hint.is-up { top: 22px; bottom: auto; flex-direction: column-reverse; transform: translateY(-6px); }
+.pull-hint.is-visible { opacity: 1; transform: none; }
+.pull-label {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--rail-bg);
+  color: var(--rail-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pull-bar { width: 72px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pull-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); }
+
+/* ───────────── 지지율 균열 그래프 ───────────── */
+.crack {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--rail-w);
+  width: var(--crack-w);
+  z-index: 4;
+  overflow: hidden;
+}
+.crack {
+  background-color: #d8d3c8;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .23 0 0 0 0 .2 0 0 0 .45 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.035' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .33 0 0 0 0 .3 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  box-shadow:
+    inset 10px 0 14px -12px rgba(0, 0, 0, 0.55),
+    inset -10px 0 14px -12px rgba(0, 0, 0, 0.35);
+}
+.crack svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.crack-lines { clip-path: inset(0 0 calc(100% - var(--reveal, 0px)) 0); }
+.crack-axis line { stroke: rgba(40, 36, 30, 0.16); stroke-width: 1; stroke-dasharray: 2 5; }
+.crack-axis text {
+  font: 600 10px var(--font);
+  fill: rgba(40, 36, 30, 0.55);
+  text-anchor: middle;
+  font-variant-numeric: tabular-nums;
+}
+.crack-axis .axis-title { font-size: 10.5px; fill: rgba(40, 36, 30, 0.75); text-anchor: start; }
+.crack-fill { fill: #26231f; }
+.crack-lip { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.8; transform: translate(0.9px, 0.6px); }
+.crack-shadow { fill: none; stroke: rgba(0, 0, 0, 0.18); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: blur(1.2px); }
+.crack-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition: left 0.55s var(--ease), top 0.55s var(--ease), opacity 0.3s;
+}
+/* 현재 사건 지점 표시 */
+.crack-tag::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+}
+.crack-tag b,
+.crack-tag small {
+  position: absolute;
+  left: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.crack-tag.on-left b,
+.crack-tag.on-left small { left: auto; right: 12px; text-align: right; }
+.crack-tag b { top: -15px; font-size: 15px; font-weight: 800; color: var(--ink); line-height: 1; }
+.crack-tag small { top: 3px; font-size: 9.5px; font-weight: 600; color: rgba(40, 36, 30, 0.7); line-height: 1; }
+.crack-tag b,
+.crack-tag small { text-shadow: 0 0 3px #dcd7ce, 0 0 3px #dcd7ce, 0 0 1px #dcd7ce; }
+.crack-tag:empty, .is-empty .crack-tag { opacity: 0; }
+
+
+@media (max-width: 1100px) and (min-width: 761px) {
+  :root { --crack-w: 104px; }
+  .slide { padding: 20px 24px; }
+  .card-head { padding: 34px 40px 18px; }
+  .card-body { padding: 4px 40px 40px; }
+}
+
+/* ───────────── 모바일: 위에 가로 연혁, 그 아래 가로 지지율 균열 ───────────── */
+@media (max-width: 760px) {
+  .rail {
+    inset: 0 0 auto 0;
+    width: auto;
+    height: var(--m-rail-h);
+    padding: 12px 16px 0;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "brand date count"
+      "track track track";
+    align-items: center;
+    column-gap: 12px;
+    z-index: 10;
+  }
+  .rail-head { grid-area: brand; padding: 0; flex-direction: column; gap: 3px; }
+  .brand-updated { font-size: 9.5px; letter-spacing: 0; }
+  .brand { font-size: 13px; }
+  .rail-date-mobile {
+    display: block;
+    grid-area: date;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .rail-foot { grid-area: count; padding: 0; }
+
+  /* 가로 연혁: 왼쪽 여백은 지지율 눈금 자리 */
+  .rail-track { grid-area: track; height: 100%; margin: 0 22px 0 30px; }
+  .track-line,
+  .track-fill { left: 0; top: 60%; width: auto; height: 2px; margin: -1px 0 0; }
+  .track-line { right: 0; }
+  .track-fill { width: calc(var(--pos, 0) * 100%); height: 2px; transition: width 0.55s var(--ease); }
+  .tick { left: calc(var(--pos) * 100%); top: 60%; }
+  .tick button { width: 8px; height: 8px; border-width: 2px; }
+  .tick button::after { inset: -14px -4px; }
+  .tick-year {
+    right: auto;
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + 7px);
+    transform: translateX(-50%);
+    font-size: 10px;
+  }
+  .track-marker {
+    left: calc(var(--pos) * 100%);
+    top: 60%;
+    transform: translate(-50%, -50%);
+    transition: left 0.55s var(--ease);
+  }
+  .marker-dot { --ripple: 12px; width: 12px; height: 12px; margin: 0; }
+  .marker-date { display: none; }
+
+  /* 가로 균열 띠 */
+  .crack {
+    top: var(--m-rail-h);
+    left: 0;
+    right: 0;
+    width: auto;
+    height: var(--m-crack-h);
+    box-shadow:
+      inset 0 10px 12px -12px rgba(0, 0, 0, 0.6),
+      inset 0 -10px 12px -12px rgba(0, 0, 0, 0.35);
+  }
+  .crack.is-h .crack-lines { clip-path: inset(0 calc(100% - var(--reveal, 0px)) 0 0); }
+  .crack-axis text { font-size: 9px; }
+  .crack-axis .axis-title { font-size: 9px; }
+  .crack-axis .axis-end { text-anchor: end; }
+  .crack-tag b { font-size: 13px; top: -13px; }
+  .crack-tag small { font-size: 9px; top: 2px; }
+  .crack-tag.is-low b { top: -29px; }
+  .crack-tag.is-low small { top: -14px; }
+
+  .deck { inset: var(--m-top) 0 0 0; }
+  .slide { height: calc(100dvh - var(--m-top)); padding: 10px; }
+  .card { transform: scale(0.97); } /* 여백이 좁아 아래로 밀면 이전 카드가 비침 */
+  .card-head { padding: 18px 18px 12px; }
+  .card-body { padding: 2px 18px 26px; }
+  .card-date { margin-top: 12px; }
+  .card-title { font-size: 21px; }
+  .card-summary { font-size: 16px; }
+  .card-section p { font-size: 15.5px; }
+  .card-section h3 { font-size: 14px; }
+  .card-points li { font-size: 15px; }
+  .pager { display: none; }
+  .pull-hint { left: 0; bottom: 16px; }
+  .pull-hint.is-up { top: calc(var(--m-top) + 16px); }
+  .noscript { inset: var(--m-top) 0 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
