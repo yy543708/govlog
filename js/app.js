@@ -98,7 +98,7 @@
     const tags = list(e.tags);
     const sources = list(e.sources);
 
-    const body = h('div', { class: 'card-body', tabindex: '-1' },
+    const body = h('div', { class: 'card-body' },
       e.summary && h('p', { class: 'card-summary', text: e.summary }),
       sections.map((s) => h('section', { class: 'card-section' },
         s.heading && h('h3', { text: s.heading }),
@@ -117,9 +117,8 @@
             : title);
         }))));
 
-    body.addEventListener('scroll', () => updateFade(body), { passive: true });
-
-    const card = h('article', { class: 'card' },
+    // 제목부터 출처까지 카드 내용 전체가 한 덩어리로 스크롤됨
+    const scroller = h('div', { class: 'card-scroll', tabindex: '-1' },
       h('header', { class: 'card-head' },
         h('div', { class: 'card-meta' },
           h('div', { class: 'card-chips' },
@@ -130,6 +129,9 @@
         h('time', { class: 'card-date', datetime: e.date, text: fmtLong(e._d) }),
         h('h2', { class: 'card-title', text: e.title || '(제목 없음)' })),
       body);
+    scroller.addEventListener('scroll', () => updateFade(scroller), { passive: true });
+
+    const card = h('article', { class: 'card' }, scroller);
 
     return h('section', {
       class: 'slide',
@@ -139,7 +141,7 @@
     }, card);
   }
 
-  // 본문이 더 남아 있으면 위·아래 가장자리를 흐리게
+  // 카드 내용이 더 남아 있으면 위·아래 가장자리를 흐리게
   function updateFade(body) {
     const max = body.scrollHeight - body.clientHeight;
     body.classList.toggle('fade-top', body.scrollTop > 4);
@@ -230,7 +232,7 @@
       t.classList.toggle('current', k === i);
     });
     slides.forEach((s, k) => s.classList.toggle('is-active', k === i));
-    const body = slides[i].querySelector('.card-body');
+    const body = slides[i].querySelector('.card-scroll');
     if (body) updateFade(body);
 
     setText(dateEls.year, String(d.getFullYear()));
@@ -263,7 +265,7 @@
 
   // 현재 카드 본문을 먼저 넘기고, 끝에 닿으면 다음 카드로
   function step(dir) {
-    const body = slides[current] && slides[current].querySelector('.card-body');
+    const body = slides[current] && slides[current].querySelector('.card-scroll');
     if (body) {
       const max = body.scrollHeight - body.clientHeight;
       const room = dir > 0 ? max - body.scrollTop : body.scrollTop;
@@ -296,7 +298,7 @@
   const wheel = { t: 0, dir: 0, amount: 0, locked: false, timer: 0 };
   let touch = null;
 
-  function activeBody() { return slides[current] ? slides[current].querySelector('.card-body') : null; }
+  function activeBody() { return slides[current] ? slides[current].querySelector('.card-scroll') : null; }
   function overflows(body) { return !!body && body.scrollHeight - body.clientHeight > 1; }
   function room(body, dir) {
     const max = body.scrollHeight - body.clientHeight;

@@ -151,12 +151,16 @@ button { font: inherit; }
 }
 .marker-dot::before,
 .marker-dot::after {
+  /* 고리는 최대 크기로 그려 두고 transform·opacity만 움직인다.
+     (inset·var()를 키프레임에서 바꾸면 사파리가 반복 시작 때 최대 크기 원을 한 프레임 보여 줌) */
   content: "";
   position: absolute;
-  inset: 0;
+  inset: calc(var(--ripple) * -1);
   border-radius: 50%;
-  border: 2px solid var(--accent);
+  border: 1.5px solid var(--accent);
   opacity: 0;
+  transform: scale(0.32); /* 기본 상태 = 시작 상태: 작고 투명 */
+  will-change: transform, opacity;
   pointer-events: none;
   animation: ripple 2.6s cubic-bezier(0.15, 0.55, 0.35, 1) infinite;
 }
@@ -165,12 +169,14 @@ button { font: inherit; }
 .marker-dot.ping::before,
 .marker-dot.ping::after { animation-name: ripple-b; }
 @keyframes ripple {
-  0%        { inset: 0; opacity: 0.9; border-width: 2px; }
-  65%, 100% { inset: calc(var(--ripple) * -1); opacity: 0; border-width: 1px; }
+  0%   { transform: scale(0.32); opacity: 0.95; }
+  65%  { transform: scale(1);    opacity: 0; }
+  100% { transform: scale(0.32); opacity: 0; }
 }
 @keyframes ripple-b {
-  0%        { inset: 0; opacity: 0.9; border-width: 2px; }
-  65%, 100% { inset: calc(var(--ripple) * -1); opacity: 0; border-width: 1px; }
+  0%   { transform: scale(0.32); opacity: 0.95; }
+  65%  { transform: scale(1);    opacity: 0; }
+  100% { transform: scale(0.32); opacity: 0; }
 }
 
 .marker-date {
@@ -234,32 +240,34 @@ button { font: inherit; }
   border: 1px solid var(--line);
   border-radius: 6px;
   box-shadow: 0 30px 60px -40px rgba(50, 35, 10, 0.35);
+  overflow: hidden;
   opacity: 0.3;
   transform: translateY(28px) scale(0.98);
   transition: opacity 0.5s ease, transform 0.6s var(--ease);
 }
 .slide.is-active .card { opacity: 1; transform: none; }
 
-.card-head { flex: none; padding: 44px 64px 22px; }
-.card-body {
+/* 카드 안 스크롤 영역: 제목(card-head)과 본문(card-body)이 함께 스크롤됨 */
+.card-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 64px 48px;
   outline: none;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
-.card-body.fade-bottom {
+.card-head { padding: 44px 64px 22px; }
+.card-body { padding: 4px 64px 48px; }
+.card-scroll.fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
           mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
 }
-.card-body.fade-top {
+.card-scroll.fade-top {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
           mask-image: linear-gradient(to bottom, transparent, #000 28px);
 }
-.card-body.fade-top.fade-bottom {
+.card-scroll.fade-top.fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 56px), transparent);
           mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 56px), transparent);
 }
