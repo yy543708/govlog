@@ -27,8 +27,6 @@
     while (usedIds.has(id)) id += '-' + (i + 1);
     usedIds.add(id);
     e.id = id;
-    // 바 위의 위치(0~1): 사건 순서대로 같은 간격
-    e._pos = events.length > 1 ? i / (events.length - 1) : 0.5;
   });
 
   // ── 유틸 ────────────────────────────────────────────────
@@ -65,23 +63,18 @@
   const rail = document.getElementById('rail');
   const track = document.getElementById('track');
   const ticksEl = document.getElementById('ticks');
-  const markerDate = document.getElementById('markerDate');
+  const railDate = document.getElementById('railDate');
   const markerDot = document.querySelector('.marker-dot');
   const prevBtn = document.getElementById('prevBtn');
   const nextBtn = document.getElementById('nextBtn');
   const counters = document.querySelectorAll('[data-counter]');
-  const dateEls = {
-    year: document.querySelectorAll('[data-date="year"]'),
-    day: document.querySelectorAll('[data-date="day"]'),
-    week: document.querySelectorAll('[data-date="week"]'),
-    full: document.querySelectorAll('[data-date="full"]'),
-  };
-  const mobileMq = window.matchMedia('(max-width: 760px)');
+  const dateEls = { full: document.querySelectorAll('[data-date="full"]') };
   const pullHint = document.getElementById('pullHint');
-  const crackEl = document.getElementById('crack');
-  const crackAxis = document.getElementById('crackAxis');
-  const crackLines = document.getElementById('crackLines');
-  const crackTag = document.getElementById('crackTag');
+  const graphEl = document.getElementById('graph');
+  const graphAxis = document.getElementById('graphAxis');
+  const graphLines = document.getElementById('graphLines');
+  const graphTag = document.getElementById('graphTag');
+  const graphDrop = document.getElementById('graphDrop');
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const updatedEl = document.getElementById('updated');
   const updated = window.GOVLOG_META && parseDate(window.GOVLOG_META.updated);
@@ -154,7 +147,7 @@
       const y = e._d.getFullYear();
       const showYear = y !== prevYear;
       prevYear = y;
-      ticksEl.append(h('li', { class: 'tick', style: { '--pos': e._pos } },
+      ticksEl.append(h('li', { class: 'tick', style: { '--pos': pos[i] } },
         h('button', {
           type: 'button',
           title: `${e.date} · ${e.title || ''}`,
@@ -166,11 +159,15 @@
   }
 
   // ── 연혁 드래그: 막대를 잡고 끌면 사건을 차례로 넘긴다 ──
-  // PC는 세로 막대, 모바일은 가로 막대. 끌지 않고 누르기만 하면 가장 가까운 사건으로 이동.
+  // PC·모바일 모두 위쪽 가로 막대. 끌지 않고 누르기만 하면 가장 가까운 사건으로 이동.
+  // 점 간격이 고르지 않으므로 지금 화면에 놓인 위치에서 가장 가까운 사건을 고른다.
+  // 끄는 동안에는 배치를 멈춰 두어(손가락 아래 점이 움직이지 않게) 놓은 뒤에 다시 배치한다.
   function indexAtPointer(ev) {
     const r = track.getBoundingClientRect();
-    const f = mobileMq.matches ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height;
-    return Math.round(Math.min(1, Math.max(0, f)) * (events.length - 1));
+    const f = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+    let best = 0;
+    pos.forEach((p, k) => { if (Math.abs(p - f) < Math.abs(pos[best] - f)) best = k; });
+    return best;
   }
 
   let drag = null;
@@ -201,6 +198,7 @@
       const swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
       track.addEventListener('click', swallow, { capture: true, once: true });
       setTimeout(() => track.removeEventListener('click', swallow, { capture: true }), 50);
+      if (layoutPending) relayout(true);
     } else if (ev.type === 'pointerup' && !ev.target.closest('button')) {
       goTo(indexAtPointer(ev)); // 막대 빈 곳을 누름
     }
@@ -210,7 +208,115 @@
 
   // ── 상태 ────────────────────────────────────────────────
   let current = -1;
+  let ready = false; // 첫 화면은 배치 애니메이션 없이
   let slides = [];
+
+  // ── 연혁 배치: 현재 사건에 가까울수록 느슨하게, 멀수록 촘촘하게 ──
+  // 이웃한 두 사건 사이 간격마다 비중을 매긴다: 현재 사건에서 몇 번째 떨어진 간격인지(순서 거리)로 정한다.
+  // 날짜 거리로 정하면 날짜가 몰린 구간과 듬성한 구간에서 한 칸 이동할 때의 변화량이 크게 들쭉날쭉해지므로
+  // 순서 거리를 쓴다 → 어느 점에서든 한 칸 옮기면 '렌즈'가 정확히 한 간격만큼 미끄러져 변화량이 고르다.
+  const LENS = 3;           // 종 모양 렌즈의 폭(간격 수). 이만큼 떨어지면 비중이 1/e
+  const MIN_GAP = 0.16;     // 아주 먼 간격의 최소 비중 (가장 가까운 간격은 약 1 + MIN_GAP)
+  // 현재 점의 자리를 '순서대로 고르게 놓았을 때의 자리' 쪽으로 이만큼 당긴다(0~1).
+  // 렌즈가 막대 끝에서 잘리면 현재 점이 가운데서는 거의 안 움직이고 끝에서는 크게 튀는데, 이를 고르게 한다.
+  const ANCHOR = 0.75;
+  const LAYOUT_MS = 520;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let pos = events.map((e, i) => (events.length > 1 ? i / (events.length - 1) : 0.5)); // 화면에 놓인 위치(0~1)
+  let layoutAnim = 0;
+  let layoutPending = false;
+
+  function layoutFor(ci) {
+    const n = events.length;
+    if (n < 2) return [0.5];
+    const w = [];
+    for (let k = 0; k < n - 1; k++) {
+      const d = (k + 0.5 - ci) / LENS; // 간격 k 의 가운데와 현재 사건 사이 순서 거리
+      w.push(MIN_GAP + Math.exp(-d * d));
+    }
+    // 현재 점 왼쪽·오른쪽 간격을 따로 맞춰 현재 점이 정한 자리(at)에 오게 한다
+    const left = w.slice(0, ci), right = w.slice(ci);
+    const sumL = left.reduce((a, b) => a + b, 0);
+    const sumR = right.reduce((a, b) => a + b, 0);
+    const at = ANCHOR * (ci / (n - 1)) + (1 - ANCHOR) * (sumL / (sumL + sumR));
+    const out = [0];
+    left.forEach((x) => out.push(out[out.length - 1] + (x / sumL) * at));
+    right.forEach((x) => out.push(out[out.length - 1] + (x / sumR) * (1 - at)));
+    out[n - 1] = 1;
+    return out;
+  }
+
+  // 현재 배치(pos)대로 점·표시·그래프를 다시 그림
+  function renderLayout() {
+    Array.from(ticksEl.children).forEach((t, k) => t.style.setProperty('--pos', pos[k].toFixed(5)));
+    track.style.setProperty('--pos', current >= 0 ? pos[current].toFixed(5) : 0);
+    buildGraph();
+    thinTicks();
+  }
+
+  // 새 현재 사건에 맞춰 배치를 옮김 (부드럽게 이동)
+  function relayout(animate) {
+    if (current < 0) return;
+    layoutPending = false;
+    const target = layoutFor(current);
+    cancelAnimationFrame(layoutAnim);
+    if (!animate || reduceMotion.matches) { pos = target; renderLayout(); return; }
+    const from = pos.slice();
+    const t0 = performance.now();
+    const frame = (now) => {
+      const f = Math.min(1, (now - t0) / LAYOUT_MS);
+      const e = 1 - Math.pow(1 - f, 3);
+      pos = from.map((p, k) => p + (target[k] - p) * e);
+      renderLayout();
+      if (f < 1) layoutAnim = requestAnimationFrame(frame);
+    };
+    layoutAnim = requestAnimationFrame(frame);
+  }
+
+  // 점끼리 겹치면 현재 사건에서 가까운 점부터 남기고 겹치는 점은 그리지 않는다.
+  // 연도 숫자는 서로 겹치지 않게 옆으로 비키고, 그래도 자리가 없으면 숨긴다.
+  function thinTicks() {
+    const W = track.clientWidth;
+    const ticks = Array.from(ticksEl.children);
+    const n = ticks.length;
+    if (!W || !n) return;
+    const x = pos.map((p) => p * W);
+    const btn = ticks[0].querySelector('button');
+    const gap = btn.offsetWidth + 4;
+    const c = Math.max(0, current);
+    const keep = new Array(n).fill(false);
+    keep[c] = true;
+    [1, -1].forEach((dir) => {
+      const end = dir > 0 ? n - 1 : 0;
+      if (end === c) return;
+      let last = c;
+      for (let k = c + dir; k !== end + dir; k += dir) {
+        if (Math.abs(x[k] - x[last]) >= gap) { keep[k] = true; last = k; }
+      }
+      // 맨 끝 점은 남긴다: 바로 앞에 남긴 점과 겹치면 그 점 대신
+      if (!keep[end] && last !== c) { keep[last] = false; keep[end] = true; }
+    });
+    ticks.forEach((t, k) => {
+      t.classList.toggle('dot-hidden', !keep[k]);
+      t.querySelector('button').tabIndex = keep[k] ? 0 : -1;
+    });
+
+    // 연도: 막대 위·아래 줄마다 왼쪽부터 차례로 놓고, 앞 연도와 겹치면 오른쪽으로 비킴
+    const lanes = { true: -Infinity, false: -Infinity };
+    ticks.forEach((t, k) => {
+      const el = t.querySelector('.tick-year');
+      if (!el) return;
+      const w = el.offsetWidth;
+      const below = t.classList.contains('year-below');
+      const natural = k === 0 ? x[k] - 3 : x[k] - w / 2;
+      const left = Math.max(natural, lanes[below] + 8);
+      const shift = left - natural;
+      const hide = shift > w * 0.75 || left + w > W + 24;
+      t.classList.toggle('year-hidden', hide);
+      el.style.setProperty('--shift', `${hide ? 0 : shift.toFixed(1)}px`);
+      if (!hide) lanes[below] = left + w;
+    });
+  }
 
   function setText(nodes, text) { nodes.forEach((n) => { n.textContent = text; }); }
 
@@ -226,7 +332,6 @@
     const e = events[i];
     const d = e._d;
 
-    track.style.setProperty('--pos', e._pos);
     ticksEl.querySelectorAll('.tick').forEach((t, k) => {
       t.classList.toggle('passed', k <= i);
       t.classList.toggle('current', k === i);
@@ -235,18 +340,22 @@
     const body = slides[i].querySelector('.card-scroll');
     if (body) updateFade(body);
 
-    setText(dateEls.year, String(d.getFullYear()));
-    setText(dateEls.day, `${pad(d.getMonth() + 1)}.${pad(d.getDate())}`);
-    setText(dateEls.week, `${WEEK[d.getDay()]}요일`);
     setText(dateEls.full, `${fmtDot(d)} (${WEEK[d.getDay()]})`);
-    restart(markerDate, 'flip');
+    restart(railDate, 'flip');
     restart(markerDot, 'ping');
 
     setText(counters, `${pad(i + 1)} / ${pad(events.length)}`);
     prevBtn.disabled = i === 0;
     nextBtn.disabled = i === events.length - 1;
 
-    placeCrackTag();
+    if (drag && drag.moved) { // 끄는 중에는 배치를 그대로 두고 표시만 옮김
+      layoutPending = true;
+      track.style.setProperty('--pos', pos[i].toFixed(5));
+      thinTicks();
+      placeGraphTag();
+    } else {
+      relayout(ready);
+    }
     if (location.hash.slice(1) !== e.id) history.replaceState(null, '', '#' + encodeURIComponent(e.id));
   }
 
@@ -285,7 +394,7 @@
       if (slides[k].offsetTop <= mid) idx = k; else break;
     }
     setActive(idx);
-    revealCrack();
+    revealGraph();
   }
 
   // ── 세게 스크롤해야 다음 카드로 ───────────────────────────
@@ -427,8 +536,9 @@
   deck.addEventListener('touchend', endTouch);
   deck.addEventListener('touchcancel', () => { touch = null; releasePull(); });
 
-  // ── 지지율 균열 그래프 ───────────────────────────────────
-  // 시계 방향으로 90도 돌린 꺾은선: 위→아래가 시간, 왼쪽→오른쪽이 긍정률.
+  // ── 지지율 그래프 ───────────────────────────────────────
+  // 연혁 막대 뒤에 깔리는 꺾은선: 왼쪽→오른쪽이 시간(연혁 점 위치), 아래→위가 긍정률.
+  // 연혁 막대가 50% 기준선 높이에 놓여, 선이 막대 아래로 내려가면 과반 아래.
   const approval = (() => {
     const a = window.GOVLOG_APPROVAL;
     if (!a || !Array.isArray(a.points)) return null;
@@ -436,19 +546,12 @@
       .map(([d, v, label]) => ({ d: parseDate(d), v: +v, label: label || d }))
       .filter((p) => p.d && Number.isFinite(p.v))
       .sort((x, y) => x.d - y.d);
-    return pts.length ? { ...a, pts, min: +a.min || 30, max: +a.max || 70 } : null;
+    if (!pts.length) return null;
+    const min = +a.min || 30, max = +a.max || 70;
+    const ref = Math.min(max, Math.max(min, a.ref != null ? +a.ref : 50));
+    return { ...a, pts, min, max, ref };
   })();
 
-
-  function rng(seed) { // 매번 같은 모양이 나오도록 고정 난수
-    let t = seed >>> 0;
-    return () => {
-      t += 0x6d2b79f5;
-      let r = Math.imul(t ^ (t >>> 15), 1 | t);
-      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-    };
-  }
 
   function approvalAt(t) {
     const p = approval.pts;
@@ -465,64 +568,51 @@
       Math.abs(p.d.getTime() - t) < Math.abs(best.d.getTime() - t) ? p : best);
   }
 
-  // 중심선을 따라 폭이 바뀌는 다각형(갈라진 틈)
-  function ribbon(line) {
-    const L = [], R = [];
-    line.forEach((p, i) => {
-      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
-      let nx = -(b.y - a.y), ny = b.x - a.x;
-      const len = Math.hypot(nx, ny) || 1;
-      nx /= len; ny /= len;
-      const w = p.w / 2;
-      L.push(`${(p.x + nx * w).toFixed(1)},${(p.y + ny * w).toFixed(1)}`);
-      R.push(`${(p.x - nx * w).toFixed(1)},${(p.y - ny * w).toFixed(1)}`);
-    });
-    return `M${L.join('L')}L${R.reverse().join('L')}Z`;
-  }
   const polyline = (line) => 'M' + line.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L');
 
   function svgEl(tag, attrs, parent) {
     const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, v);
     if (parent) parent.append(el);
     return el;
   }
 
-  // 균열 그래프 방향
-  //   PC   : 세로 띠 — 위→아래가 시간, 왼쪽→오른쪽이 지지율 (시계 방향으로 90도 돌린 그래프)
-  //   모바일: 가로 띠 — 왼쪽→오른쪽이 시간, 아래→위가 지지율
-  // 내부 계산은 u(시간 방향)·w(지지율 방향) 좌표로 하고, 마지막에 화면 좌표로 옮긴다.
-  const crackView = { geo: null };
+  // 내부 계산은 u(시간 방향 = x)·w(지지율 방향, 아래에서 위) 좌표로 하고, 화면 좌표로 옮긴다.
+  const graphView = { geo: null };
 
-  function measureCrack() {
-    if (!crackEl.offsetWidth) return null;
-    const horizontal = mobileMq.matches;
+  function measureGraph() {
+    if (!graphEl.offsetWidth) return null;
     const tr = track.getBoundingClientRect();
-    const cr = crackEl.getBoundingClientRect();
-    if (horizontal) {
-      const left = tr.left - cr.left;
-      return { horizontal, W: cr.width, H: cr.height, L: cr.height, us: events.map((e) => left + e._pos * tr.width) };
-    }
-    const top = tr.top - cr.top;
-    return { horizontal, W: cr.width, H: cr.height, L: cr.width, us: events.map((e) => top + e._pos * tr.height) };
+    const cr = graphEl.getBoundingClientRect();
+    const left = tr.left - cr.left;
+    return {
+      W: cr.width,
+      H: cr.height,
+      left,
+      right: left + tr.width,
+      trackTop: tr.top - cr.top,
+      trackH: tr.height,
+      us: pos.map((p) => left + p * tr.width),
+    };
   }
 
-  function buildCrack() {
-    crackView.geo = null;
-    crackAxis.replaceChildren();
-    crackLines.replaceChildren();
-    const m = approval && events.length ? measureCrack() : null;
-    crackEl.classList.toggle('is-empty', !m);
+  function buildGraph() {
+    graphView.geo = null;
+    graphAxis.replaceChildren();
+    graphLines.replaceChildren();
+    const m = approval && events.length ? measureGraph() : null;
+    graphEl.classList.toggle('is-empty', !m);
     if (!m) return;
-    crackEl.classList.toggle('is-h', m.horizontal);
 
-    const { horizontal, L, us } = m;
-    const toXY = horizontal ? (u, w) => ({ x: u, y: L - w }) : (u, w) => ({ x: w, y: u });
+    const { W, H, us } = m;
+    const L = H;
+    const toXY = (u, w) => ({ x: u, y: L - w });
     const u0 = us[0];
     const u1 = us[us.length - 1];
-    const PAD = horizontal ? 10 : 16;
-    const { min, max } = approval;
+    const PAD = 10;
+    const { min, max, ref } = approval;
     const wOf = (v) => PAD + ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (L - PAD * 2);
+    const yOf = (v) => L - wOf(v);
     const evT = events.map((e) => e._d.getTime());
     const uOfTime = (t) => {
       const n = evT.length;
@@ -533,24 +623,21 @@
       const f = (t - evT[k]) / (evT[k + 1] - evT[k] || 1);
       return us[k] + (us[k + 1] - us[k]) * f;
     };
-    const scale = horizontal ? 0.75 : 1;
-    const widthOf = (v) => (1 + ((max - Math.min(max, v)) / (max - min)) * 4.2) * scale; // 지지율이 낮을수록 벌어짐
+    // 연혁 막대를 50% 기준선 높이에 맞춤
+    const lineY = yOf(ref);
+    track.style.setProperty('--line-y', `${(((lineY - m.trackTop) / m.trackH) * 100).toFixed(2)}%`);
 
-    // 축: 지지율 눈금
-    const ax = crackAxis;
-    for (let v = Math.floor(min / 10) * 10 + 10; v < max; v += 10) {
-      const a = toXY(u0 - (horizontal ? 6 : 14), wOf(v));
-      const b = toXY(u1 + 10, wOf(v));
-      svgEl('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y }, ax);
-      const t = horizontal ? { x: a.x - 9, y: a.y + 3.5 } : { x: a.x, y: a.y - 6 };
-      svgEl('text', t, ax).textContent = v;
-    }
-    if (!horizontal) { // 모바일은 자리가 없어 수치 옆 설명으로 대신함
-      svgEl('text', { x: 8, y: u0 - 40, class: 'axis-title' }, ax).textContent = '지지율(%) →';
-      svgEl('text', { x: 8, y: u1 + 30, class: 'axis-title' }, ax).textContent = `출처: ${approval.source}`;
+    // 축: 기준선 아래(과반 미만) 영역을 아주 옅게, 10% 간격 눈금
+    const ax = graphAxis;
+    svgEl('rect', { x: m.left - 6, y: lineY, width: m.right - m.left + 12, height: Math.max(0, yOf(min) + PAD - lineY), class: 'axis-band' }, ax);
+    for (let v = Math.ceil(min / 10) * 10; v <= max; v += 10) {
+      const y = yOf(v);
+      if (y < 6 || y > H - 4) continue;
+      if (v !== ref) svgEl('line', { x1: m.left - 4, y1: y, x2: m.right + 6, y2: y }, ax);
+      svgEl('text', { x: m.left - 9, y: y + 3.5, class: v === ref ? 'axis-ref' : null }, ax).textContent = v;
     }
 
-    // 중심선 꼭짓점: 사건 시점(보간값) + 조사 시점
+    // 꺾은선 꼭짓점: 사건 시점(보간값) + 조사 시점
     const t0 = evT[0], t1 = evT[evT.length - 1];
     const nodes = [
       ...events.map((e, i) => ({ t: evT[i], v: approvalAt(evT[i]), ev: i })),
@@ -558,92 +645,81 @@
     ].sort((a, b) => a.t - b.t || (a.ev != null ? -1 : 1));
     nodes.forEach((n) => { n.u = uOfTime(n.t); n.w = wOf(n.v); });
 
-    // 들쭉날쭉한 균열 중심선
-    const rand = rng(20250604);
-    const main = [];
-    nodes.forEach((n, k) => {
-      if (k > 0) {
-        const p = nodes[k - 1];
-        const dist = Math.hypot(n.u - p.u, n.w - p.w);
-        const steps = Math.max(1, Math.round(dist / 6));
-        for (let s = 1; s < steps; s++) {
-          const f = s / steps;
-          const amp = Math.min(1.6 * scale, dist / 6); // 옆으로 흔들리는 폭
-          main.push({
-            u: p.u + (n.u - p.u) * f + (rand() - 0.5) * 1.2,
-            w: p.w + (n.w - p.w) * f + (rand() - 0.5) * amp * 2,
-            width: widthOf(p.v + (n.v - p.v) * f) * (0.75 + rand() * 0.5),
-          });
-        }
-      }
-      main.push({ u: n.u, w: n.w, width: widthOf(n.v) * (0.85 + rand() * 0.3), ev: n.ev });
-    });
-    if (main.length) { main[0].width = 0.4; main[main.length - 1].width = 0.4; }
+    // 꺾은선 + 아래쪽 옅은 면
+    const line = nodes.map((n) => toXY(n.u, n.w));
+    const bottom = H.toFixed(1);
+    const defs = svgEl('defs', {}, graphLines);
+    const grad = svgEl('linearGradient', { id: 'graphGrad', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    svgEl('stop', { offset: 0, class: 'graph-grad-top' }, grad);
+    svgEl('stop', { offset: 1, class: 'graph-grad-end' }, grad);
+    svgEl('path', {
+      d: `${polyline(line)}L${line[line.length - 1].x.toFixed(1)},${bottom}L${line[0].x.toFixed(1)},${bottom}Z`,
+      class: 'graph-area',
+      fill: 'url(#graphGrad)',
+    }, graphLines);
+    svgEl('path', { d: polyline(line), class: 'graph-line' }, graphLines);
 
-    // 갈래 균열: 일부 사건 지점에서만 짧게, 시간 방향(아래·오른쪽)으로 거의 나란히 뻗음
-    const branches = [];
-    function branch(from, side, len, w0) {
-      const pts = [{ u: from.u, w: from.w, width: w0 }];
-      let u = from.u, w = from.w;
-      let ang = Math.PI / 2 - side * (0.12 + rand() * 0.22); // 시간축에서 7~20도만 벌어짐
-      const steps = 3 + Math.floor(rand() * 2);
-      for (let s = 1; s <= steps; s++) {
-        ang += (rand() - 0.5) * 0.25;
-        const seg = len / steps;
-        w = Math.min(L - 3, Math.max(3, w + Math.cos(ang) * seg));
-        u += Math.sin(ang) * seg;
-        pts.push({ u, w, width: w0 * (1 - s / steps) + 0.12 });
-      }
-      branches.push(pts);
-    }
-    const reach = horizontal ? 0.6 : 1;
-    main.forEach((p) => {
-      if (p.ev != null && rand() < 0.55) {
-        branch(p, rand() < 0.5 ? 1 : -1, (8 + rand() * 12) * reach, Math.min(1.4, p.width * 0.5));
-      }
+    const pts = events.map((e, i) => { const n = nodes.find((x) => x.ev === i); return toXY(n.u, n.w); });
+
+    // 연도 표기는 그래프 선이 지나가지 않는 쪽(막대 위·아래)에 둔다
+    ticksEl.querySelectorAll('.tick').forEach((t, i) => {
+      t.classList.toggle('year-below', !!t.querySelector('.tick-year') && pts[i].y < lineY);
     });
 
-    const toScreen = (line) => line.map((p) => ({ ...toXY(p.u, p.w), w: p.width }));
-    const mainXY = toScreen(main);
-    svgEl('path', { d: polyline(mainXY), class: 'crack-shadow' }, crackLines);
-    branches.forEach((b) => svgEl('path', { d: ribbon(toScreen(b)), class: 'crack-fill' }, crackLines));
-    svgEl('path', { d: ribbon(mainXY), class: 'crack-fill' }, crackLines);
-    svgEl('path', { d: polyline(mainXY), class: 'crack-lip' }, crackLines);
-
-    crackView.geo = {
-      horizontal,
-      W: m.W,
-      H: m.H,
-      us,
-      pts: events.map((e, i) => { const n = nodes.find((x) => x.ev === i); return toXY(n.u, n.w); }),
-    };
-    revealCrack();
-    placeCrackTag();
+    graphView.geo = { W, H, us, lineY, pts, line };
+    revealGraph();
+    placeGraphTag();
   }
 
-  // 스크롤한 만큼 균열이 시간 방향으로 번져 나간다
-  function revealCrack() {
-    const g = crackView.geo;
+  // 스크롤한 만큼 그래프가 시간 방향으로 그려져 나간다
+  function revealGraph() {
+    const g = graphView.geo;
     if (!g || !slides.length) return;
     const h = slides[0].offsetHeight || 1;
     const f = Math.min(slides.length - 1, Math.max(0, deck.scrollTop / h));
     const k = Math.floor(f);
     const u = k >= g.us.length - 1 ? g.us[g.us.length - 1] : g.us[k] + (g.us[k + 1] - g.us[k]) * (f - k);
-    crackLines.style.setProperty('--reveal', `${u + 4}px`);
+    graphLines.style.setProperty('--reveal', `${u + 4}px`);
   }
 
-  function placeCrackTag() {
-    const g = crackView.geo;
+  // 화면 x 위치에서 그래프 선의 y
+  function graphYAt(g, x) {
+    let best = g.line[0];
+    for (const p of g.line) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
+    return best.y;
+  }
+
+  // 현재 사건의 지지율 표시: 그래프 위 점 + 연혁 점까지 이어지는 점선 + 수치
+  function placeGraphTag() {
+    const g = graphView.geo;
     if (!g || current < 0) return;
     const poll = nearestPoll(events[current]._d.getTime());
-    crackTag.querySelector('b').textContent = `${poll.v}%`;
-    crackTag.querySelector('small').textContent = g.horizontal ? `지지율 · ${approval.source} ${poll.label}` : `${approval.source} ${poll.label}`;
+    graphTag.querySelector('b').textContent = `${poll.v}%`;
+    graphTag.querySelector('small').textContent = `지지율 · ${approval.source} ${poll.label}`;
     const { x, y } = g.pts[current];
-    // 넓은 쪽에 붙임
-    crackTag.classList.toggle('on-left', g.horizontal ? x > g.W * 0.7 : x > g.W / 2);
-    crackTag.classList.toggle('is-low', g.horizontal && y > g.H / 2); // 띠 아래쪽이면 글자를 점 위로
-    crackTag.style.left = `${x}px`;
-    crackTag.style.top = `${y}px`;
+    graphTag.style.left = `${x}px`;
+    graphTag.style.top = `${y}px`;
+
+    // 글자 자리: 오른쪽(아직 그려지지 않은 미래 쪽)은 선이 없어 깨끗하므로 우선 오른쪽.
+    // 자리가 없으면 왼쪽에 두되, 지나온 선이 위에서 오면 점 아래로, 아래에서 오면 점 위로 비킨다.
+    const TOP = -15, BH = 28, GAP = 11, OFF = 12;
+    const tw = Math.max(...Array.from(graphTag.children, (c) => c.offsetWidth));
+    const onLeft = x + OFF + tw > g.W - 4;
+    graphTag.classList.toggle('on-left', onLeft);
+    let T = y + TOP;
+    if (onLeft) {
+      const yl = graphYAt(g, x - OFF - tw / 2);
+      T = yl < y ? y + 6 : y - 6 - BH;
+    }
+    // 연혁 막대·점을 덮지 않게: 막대 근처면 막대 바깥으로 비켜 놓는다
+    if (T < g.lineY + GAP && T + BH > g.lineY - GAP) T = y <= g.lineY ? g.lineY - GAP - BH : g.lineY + GAP;
+    T = Math.min(g.H - 2 - BH, Math.max(2, T));
+    graphTag.style.setProperty('--dy', `${(T - (y + TOP)).toFixed(1)}px`);
+
+    graphDrop.style.left = `${x}px`;
+    graphDrop.style.top = `${Math.min(y, g.lineY)}px`;
+    graphDrop.style.height = `${Math.abs(y - g.lineY)}px`;
+    graphDrop.style.opacity = Math.abs(y - g.lineY) > 8 ? 1 : 0;
   }
 
   function indexFromHash() {
@@ -682,7 +758,7 @@
     const body = activeBody();
     if (body) updateFade(body);
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(buildCrack, 120);
+    resizeTimer = setTimeout(renderLayout, 120);
   });
 
   prevBtn.addEventListener('click', () => goTo(current - 1));
@@ -710,7 +786,8 @@
 
   const start = indexFromHash();
   goTo(start >= 0 ? start : 0, true);
-  buildCrack();
-  if (document.fonts) document.fonts.ready.then(buildCrack);
+  renderLayout();
+  ready = true;
+  if (document.fonts) document.fonts.ready.then(renderLayout);
   deck.focus({ preventScroll: true });
 })();

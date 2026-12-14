@@ -1,10 +1,7 @@
 :root {
-  --rail-w: 280px;
-  --line-x: 68px;          /* 왼쪽 바에서 세로선의 x 위치 */
-  --m-rail-h: 90px;        /* 모바일: 위쪽 가로 연혁 높이 */
-  --m-crack-h: 70px;       /* 모바일: 그 아래 가로 지지율 균열 높이 */
-  --m-top: calc(var(--m-rail-h) + var(--m-crack-h));
-  --crack-w: 150px;        /* 연혁과 카드 사이 균열 그래프 폭 */
+  --top-h: 172px;          /* 위쪽 가로 연혁(지지율 그래프 포함) 높이 */
+  --gut-l: 40px;           /* 연혁 왼쪽 여백: 지지율 눈금 자리 */
+  --gut-r: 30px;
 
   --paper: #f3f0e8;
   --card: #fffdf8;
@@ -19,6 +16,8 @@
   --rail-muted: #85827b;
   --rail-line: #2e2e33;
   --tick: #4b4b52;
+
+  --graph-ink: #cfc8b8;    /* 지지율 그래프 선 */
 
   --accent: #e0622a;
   --accent-soft: rgba(224, 98, 42, 0.25);
@@ -40,20 +39,27 @@ body {
 button { font: inherit; }
 [hidden] { display: none !important; }
 
-/* ───────────── 왼쪽 연혁 바 ───────────── */
+/* ───────────── 위쪽 가로 연혁 (PC·모바일 공통) ───────────── */
 .rail {
   position: fixed;
-  inset: 0 auto 0 0;
-  width: var(--rail-w);
-  background: var(--rail-bg);
+  inset: 0 0 auto 0;
+  height: var(--top-h);
+  padding: 16px 28px 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "brand date count"
+    "track track track";
+  align-items: center;
+  column-gap: 16px;
+  background-color: var(--rail-bg);
+  /* 아주 옅은 콘크리트 결 */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   color: var(--rail-ink);
-  display: flex;
-  flex-direction: column;
-  padding: 28px 0 24px;
   z-index: 10;
 }
-.rail-head { position: relative; padding: 0 28px; display: flex; align-items: baseline; gap: 10px; }
-.brand-updated { font-size: 11px; font-weight: 500; color: var(--rail-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rail-head { grid-area: brand; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .brand {
   font-weight: 800;
   font-size: 15px;
@@ -61,52 +67,84 @@ button { font: inherit; }
   color: var(--rail-ink);
   text-decoration: none;
 }
-.rail-date-mobile { display: none; }
+.brand-updated { font-size: 11px; font-weight: 500; color: var(--rail-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rail-date {
+  grid-area: date;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rail-foot {
+  grid-area: count;
+  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  font-size: 12px;
+  color: var(--rail-muted);
+  white-space: nowrap;
+}
+.rail-legend { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; }
+.rail-legend i {
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--graph-ink);
+}
+.counter { color: var(--rail-ink); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.05em; }
 
+/* 연혁 막대: 왼쪽 여백은 지지율 눈금 자리. 막대 높이(--line-y)는 지지율 50% 높이에 맞춰 스크립트가 정함 */
 .rail-track {
+  grid-area: track;
   position: relative;
+  align-self: stretch;
+  margin: 8px var(--gut-r) 12px var(--gut-l);
   touch-action: none; /* 막대를 끌어 사건 이동 */
   cursor: grab;
   user-select: none;
-  flex: 1;
-  margin: 56px 0 48px;
 }
 .track-line,
 .track-fill {
   position: absolute;
-  left: var(--line-x);
-  top: 0;
-  width: 2px;
-  margin-left: -1px;
+  left: 0;
+  top: var(--line-y, 50%);
+  height: 2px;
+  margin-top: -1px;
   border-radius: 2px;
 }
-.track-line { bottom: 0; background: var(--rail-line); }
+.track-line { right: 0; background: var(--rail-line); }
 .track-fill {
-  height: calc(var(--pos, 0) * 100%);
+  width: calc(var(--pos, 0) * 100%); /* 위치는 스크립트가 프레임마다 옮김 (CSS 전환 없음) */
   background: var(--accent);
-  transition: height 0.55s var(--ease);
 }
 
-/* 사건 점: 순서대로 같은 간격 */
+/* 사건 점: 현재 사건과 날짜가 가까울수록 넓게, 멀수록 촘촘하게 (위치 --pos 는 스크립트가 정함) */
 .track-ticks { list-style: none; position: absolute; inset: 0; }
 .tick {
   position: absolute;
-  left: var(--line-x);
-  top: calc(var(--pos) * 100%);
+  left: calc(var(--pos) * 100%);
+  top: var(--line-y, 50%);
   transform: translate(-50%, -50%);
   line-height: 0;
 }
 .tick button {
+  position: relative;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   padding: 0;
   border: 2px solid var(--tick);
   background: var(--rail-bg);
+  box-shadow: 0 0 0 2px var(--rail-bg); /* 뒤의 그래프 선과 겹쳐도 점이 또렷하게 */
   cursor: pointer;
-  transition: transform 0.2s, background 0.3s, border-color 0.3s;
+  transition: transform 0.2s, background 0.3s, border-color 0.3s, opacity 0.2s;
 }
-.tick button::after { content: ""; position: absolute; inset: -6px -14px; } /* 누르기 쉬운 영역 */
+/* 이웃 점과 겹치는 점은 그리지 않음 */
+.tick.dot-hidden button { opacity: 0; transform: scale(0.3); pointer-events: none; }
+.tick button::after { content: ""; position: absolute; inset: -16px -6px; } /* 누르기 쉬운 영역 */
 .rail-track.is-dragging { cursor: grabbing; }
 .rail-track.is-dragging .track-fill,
 .rail-track.is-dragging .track-marker { transition: none; }
@@ -116,38 +154,44 @@ button { font: inherit; }
 .tick.passed button { background: var(--accent); border-color: var(--accent); }
 .tick-year {
   position: absolute;
-  right: calc(100% + 14px);
-  top: 50%;
-  transform: translateY(-50%);
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
   font-size: 11px;
   line-height: 1;
   letter-spacing: 0.06em;
   color: var(--rail-muted);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  margin-left: var(--shift, 0px); /* 앞 연도와 겹치면 오른쪽으로 비킴 */
+  text-shadow: 0 0 3px var(--rail-bg), 0 0 3px var(--rail-bg), 0 0 1px var(--rail-bg);
+  transition: opacity 0.2s;
 }
+.tick.year-hidden .tick-year { opacity: 0; }
+/* 그래프 선이 막대 위쪽을 지나면 연도 표기를 아래로 */
+.tick.year-below .tick-year { bottom: auto; top: calc(100% + 8px); }
+/* 맨 앞 연도는 왼쪽 눈금 숫자와 겹치지 않게 점에서 오른쪽으로 */
+.tick:first-child .tick-year { left: -3px; transform: none; }
 
 .track-marker {
   position: absolute;
-  left: var(--line-x);
-  top: calc(var(--pos, 0) * 100%);
-  display: flex;
-  align-items: center;
-  transform: translateY(-50%);
-  transition: top 0.55s var(--ease);
+  left: calc(var(--pos, 0) * 100%);
+  top: var(--line-y, 50%);
+  transform: translate(-50%, -50%);
   pointer-events: none;
+  line-height: 0;
 }
 
 /* 현재 날짜 점: 물방울이 떨어진 듯 고리가 주기적으로 퍼짐 */
 .marker-dot {
-  --ripple: 18px;          /* 고리가 점 바깥으로 퍼지는 거리 */
+  --ripple: 14px;          /* 고리가 점 바깥으로 퍼지는 거리 */
   position: relative;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-left: -8px;
+  display: block;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 0 0 2px var(--rail-bg);
 }
 .marker-dot::before,
 .marker-dot::after {
@@ -179,51 +223,24 @@ button { font: inherit; }
   100% { transform: scale(0.32); opacity: 0; }
 }
 
-.marker-date {
-  display: flex;
-  flex-direction: column;
-  margin-left: 24px;
-  padding: 6px 10px 6px 0;
-  background: var(--rail-bg);
-  line-height: 1;
-}
-.md-year { font-size: 13px; letter-spacing: 0.1em; color: var(--rail-muted); font-variant-numeric: tabular-nums; }
-.md-day {
-  margin: 8px 0 7px;
-  font-size: 44px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-.md-week { font-size: 12px; color: var(--rail-muted); }
 .flip { animation: flip 0.45s var(--ease); }
 @keyframes flip {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
 .rail.is-empty .track-marker,
 .rail.is-empty .track-fill { display: none; }
 
-.rail-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 0 28px;
-  font-size: 12px;
-  color: var(--rail-muted);
-}
-.counter { color: var(--rail-ink); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.05em; }
-
 /* ───────────── 카드 영역 ───────────── */
 .deck {
   position: fixed;
-  inset: 0 0 0 calc(var(--rail-w) + var(--crack-w));
+  inset: var(--top-h) 0 0 0;
   overflow: hidden;            /* 이동은 스크립트가 맡음 (세게 스크롤해야 넘어감) */
   outline: none;
 }
 .slide {
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - var(--top-h));
+  height: calc(100dvh - var(--top-h));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -412,12 +429,12 @@ button { font: inherit; }
 .pager button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .pager button:disabled { opacity: 0.3; cursor: default; }
 
-.noscript { position: fixed; inset: 0 0 0 var(--rail-w); display: grid; place-items: center; }
+.noscript { position: fixed; inset: var(--top-h) 0 0 0; display: grid; place-items: center; }
 
 /* ───────────── 세게 스크롤 안내 ───────────── */
 .pull-hint {
   position: fixed;
-  left: calc(var(--rail-w) + var(--crack-w));
+  left: 0;
   right: 0;
   bottom: 22px;
   z-index: 6;
@@ -430,7 +447,7 @@ button { font: inherit; }
   transform: translateY(6px);
   transition: opacity 0.2s, transform 0.2s;
 }
-.pull-hint.is-up { top: 22px; bottom: auto; flex-direction: column-reverse; transform: translateY(-6px); }
+.pull-hint.is-up { top: calc(var(--top-h) + 18px); bottom: auto; flex-direction: column-reverse; transform: translateY(-6px); }
 .pull-hint.is-visible { opacity: 1; transform: none; }
 .pull-label {
   padding: 5px 12px;
@@ -443,160 +460,107 @@ button { font: inherit; }
 .pull-bar { width: 72px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .pull-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); }
 
-/* ───────────── 지지율 균열 그래프 ───────────── */
-.crack {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: var(--rail-w);
-  width: var(--crack-w);
-  z-index: 4;
+/* ───────────── 지지율 그래프 (연혁 뒤) ───────────── */
+/* 단순 꺾은선 + 아래쪽 옅은 면. 왼쪽→오른쪽이 시간, 아래→위가 지지율.
+   연혁 막대가 곧 50% 기준선이라 선이 막대 아래로 내려가면 과반 아래. */
+.graph {
+  position: absolute;
+  top: -8px;
+  bottom: -12px;
+  left: calc(var(--gut-l) * -1);
+  right: calc(var(--gut-r) * -1);
+  z-index: 0;
   overflow: hidden;
+  pointer-events: none;
 }
-.crack {
-  background-color: #d8d3c8;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .23 0 0 0 0 .2 0 0 0 .45 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.035' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .33 0 0 0 0 .3 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
-  box-shadow:
-    inset 10px 0 14px -12px rgba(0, 0, 0, 0.55),
-    inset -10px 0 14px -12px rgba(0, 0, 0, 0.35);
-}
-.crack svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.crack-lines { clip-path: inset(0 0 calc(100% - var(--reveal, 0px)) 0); }
-.crack-axis line { stroke: rgba(40, 36, 30, 0.16); stroke-width: 1; stroke-dasharray: 2 5; }
-.crack-axis text {
+.graph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.graph-lines { clip-path: inset(0 calc(100% - var(--reveal, 0px)) 0 0); }
+.graph-axis line { stroke: rgba(242, 239, 232, 0.09); stroke-width: 1; stroke-dasharray: 2 5; }
+.graph-axis .axis-band { fill: rgba(242, 239, 232, 0.025); stroke: none; }
+.graph-axis text {
   font: 600 10px var(--font);
-  fill: rgba(40, 36, 30, 0.55);
-  text-anchor: middle;
+  fill: rgba(242, 239, 232, 0.4);
+  text-anchor: end;
   font-variant-numeric: tabular-nums;
 }
-.crack-axis .axis-title { font-size: 10.5px; fill: rgba(40, 36, 30, 0.75); text-anchor: start; }
-.crack-fill { fill: #26231f; }
-.crack-lip { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.8; transform: translate(0.9px, 0.6px); }
-.crack-shadow { fill: none; stroke: rgba(0, 0, 0, 0.18); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: blur(1.2px); }
-.crack-tag {
+.graph-axis .axis-ref { fill: rgba(242, 239, 232, 0.7); }
+.graph-line { fill: none; stroke: var(--graph-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.graph-grad-top { stop-color: var(--graph-ink); stop-opacity: 0.16; }
+.graph-grad-end { stop-color: var(--graph-ink); stop-opacity: 0; }
+
+/* 현재 사건의 지지율: 연혁 점에서 그래프 선까지 이어 주는 점선 + 수치 */
+.graph-drop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 0;
+  border-left: 1px dashed rgba(242, 239, 232, 0.45);
+  transition: opacity 0.3s;
+}
+.graph-tag {
   position: absolute;
   left: 0;
   top: 0;
   width: 0;
   height: 0;
-  pointer-events: none;
-  transition: left 0.55s var(--ease), top 0.55s var(--ease), opacity 0.3s;
+  transition: opacity 0.3s;
 }
-/* 현재 사건 지점 표시 */
-.crack-tag::before {
+.graph-tag::before {
   content: "";
   position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+  background: var(--rail-ink);
+  box-shadow: 0 0 0 2px var(--rail-bg);
 }
-.crack-tag b,
-.crack-tag small {
+.graph-tag b,
+.graph-tag small {
   position: absolute;
   left: 12px;
   white-space: nowrap;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px var(--rail-bg), 0 0 3px var(--rail-bg), 0 0 2px var(--rail-bg), 0 0 1px var(--rail-bg);
+  transition: transform 0.3s var(--ease);
+  transform: translateY(var(--dy, 0px));
 }
-.crack-tag.on-left b,
-.crack-tag.on-left small { left: auto; right: 12px; text-align: right; }
-.crack-tag b { top: -15px; font-size: 15px; font-weight: 800; color: var(--ink); line-height: 1; }
-.crack-tag small { top: 3px; font-size: 9.5px; font-weight: 600; color: rgba(40, 36, 30, 0.7); line-height: 1; }
-.crack-tag b,
-.crack-tag small { text-shadow: 0 0 3px #dcd7ce, 0 0 3px #dcd7ce, 0 0 1px #dcd7ce; }
-.crack-tag:empty, .is-empty .crack-tag { opacity: 0; }
+.graph-tag.on-left b,
+.graph-tag.on-left small { left: auto; right: 12px; text-align: right; }
+.graph-tag b { top: -14px; font-size: 15px; font-weight: 800; color: var(--rail-ink); }
+.graph-tag small { top: 3px; font-size: 10px; font-weight: 600; color: var(--rail-muted); }
+.graph.is-empty .graph-tag,
+.graph.is-empty .graph-drop { opacity: 0; }
 
 
 @media (max-width: 1100px) and (min-width: 761px) {
-  :root { --crack-w: 104px; }
   .slide { padding: 20px 24px; }
   .card-head { padding: 34px 40px 18px; }
   .card-body { padding: 4px 40px 40px; }
 }
 
-/* ───────────── 모바일: 위에 가로 연혁, 그 아래 가로 지지율 균열 ───────────── */
+/* ───────────── 모바일: 같은 배치를 촘촘하게 ───────────── */
 @media (max-width: 760px) {
-  .rail {
-    inset: 0 0 auto 0;
-    width: auto;
-    height: var(--m-rail-h);
-    padding: 12px 16px 0;
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      "brand date count"
-      "track track track";
-    align-items: center;
-    column-gap: 12px;
-    z-index: 10;
-  }
-  .rail-head { grid-area: brand; padding: 0; flex-direction: column; gap: 3px; }
-  .brand-updated { font-size: 9.5px; letter-spacing: 0; }
+  :root { --top-h: 144px; --gut-l: 26px; --gut-r: 18px; }
+  .rail { padding: 12px 16px 0; column-gap: 10px; grid-template-columns: auto 1fr auto; }
+  .rail-head { flex-direction: column; align-items: flex-start; gap: 3px; }
   .brand { font-size: 13px; }
-  .rail-date-mobile {
-    display: block;
-    grid-area: date;
-    text-align: center;
-    font-size: 16px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-  .rail-foot { grid-area: count; padding: 0; }
+  .brand-updated { font-size: 9.5px; letter-spacing: 0; }
+  .rail-date { font-size: 16px; font-weight: 700; }
+  .rail-legend { display: none; }
+  .rail-track { margin-top: 4px; margin-bottom: 10px; }
+  .tick button { width: 8px; height: 8px; }
+  .tick button::after { inset: -16px -4px; }
+  .tick-year { font-size: 10px; bottom: calc(100% + 6px); }
+  .tick.year-below .tick-year { top: calc(100% + 6px); }
+  .marker-dot { --ripple: 12px; width: 12px; height: 12px; }
+  .graph-axis text { font-size: 9px; }
+  .graph-tag b { font-size: 13px; top: -12px; }
+  .graph-tag small { font-size: 9px; top: 3px; }
 
-  /* 가로 연혁: 왼쪽 여백은 지지율 눈금 자리 */
-  .rail-track { grid-area: track; height: 100%; margin: 0 22px 0 30px; }
-  .track-line,
-  .track-fill { left: 0; top: 60%; width: auto; height: 2px; margin: -1px 0 0; }
-  .track-line { right: 0; }
-  .track-fill { width: calc(var(--pos, 0) * 100%); height: 2px; transition: width 0.55s var(--ease); }
-  .tick { left: calc(var(--pos) * 100%); top: 60%; }
-  .tick button { width: 8px; height: 8px; border-width: 2px; }
-  .tick button::after { inset: -14px -4px; }
-  .tick-year {
-    right: auto;
-    left: 50%;
-    top: auto;
-    bottom: calc(100% + 7px);
-    transform: translateX(-50%);
-    font-size: 10px;
-  }
-  .track-marker {
-    left: calc(var(--pos) * 100%);
-    top: 60%;
-    transform: translate(-50%, -50%);
-    transition: left 0.55s var(--ease);
-  }
-  .marker-dot { --ripple: 12px; width: 12px; height: 12px; margin: 0; }
-  .marker-date { display: none; }
-
-  /* 가로 균열 띠 */
-  .crack {
-    top: var(--m-rail-h);
-    left: 0;
-    right: 0;
-    width: auto;
-    height: var(--m-crack-h);
-    box-shadow:
-      inset 0 10px 12px -12px rgba(0, 0, 0, 0.6),
-      inset 0 -10px 12px -12px rgba(0, 0, 0, 0.35);
-  }
-  .crack.is-h .crack-lines { clip-path: inset(0 calc(100% - var(--reveal, 0px)) 0 0); }
-  .crack-axis text { font-size: 9px; }
-  .crack-axis .axis-title { font-size: 9px; }
-  .crack-axis .axis-end { text-anchor: end; }
-  .crack-tag b { font-size: 13px; top: -13px; }
-  .crack-tag small { font-size: 9px; top: 2px; }
-  .crack-tag.is-low b { top: -29px; }
-  .crack-tag.is-low small { top: -14px; }
-
-  .deck { inset: var(--m-top) 0 0 0; }
-  .slide { height: calc(100dvh - var(--m-top)); padding: 10px; }
+  .slide { padding: 10px; }
   .card { transform: scale(0.97); } /* 여백이 좁아 아래로 밀면 이전 카드가 비침 */
   .card-head { padding: 18px 18px 12px; }
   .card-body { padding: 2px 18px 26px; }
@@ -607,9 +571,8 @@ button { font: inherit; }
   .card-section h3 { font-size: 14px; }
   .card-points li { font-size: 15px; }
   .pager { display: none; }
-  .pull-hint { left: 0; bottom: 16px; }
-  .pull-hint.is-up { top: calc(var(--m-top) + 16px); }
-  .noscript { inset: var(--m-top) 0 0 0; }
+  .pull-hint { bottom: 16px; }
+  .pull-hint.is-up { top: calc(var(--top-h) + 16px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
